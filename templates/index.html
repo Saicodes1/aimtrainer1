@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Aim Trainer Hard</title>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: Arial, sans-serif;
+        }
+        canvas {
+            display: block;
+        }
+        #hud {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            text-align: center;
+        }
+        .hud-box {
+            display: inline-block;
+            padding: 10px 20px;
+            margin: 5px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 10px;
+            font-size: 22px;
+            box-shadow: 0 0 10px rgba(255,255,255,0.3);
+        }
+        #password {
+            font-weight: bold;
+            color: #0f0;
+        }
+    </style>
+</head>
+<body>
+    <div id="hud">
+        <div class="hud-box" id="score">Score: 0</div>
+        <div class="hud-box" id="timer">Time: 30</div>
+        <div class="hud-box" id="password"></div>
+    </div>
+
+    <audio id="scoreAudio" src="/static/pew_pew.mp3"></audio>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const scoreEl = document.getElementById("score");
+        const timerEl = document.getElementById("timer");
+        const passwordEl = document.getElementById("password");
+        const scoreAudio = document.getElementById("scoreAudio");
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let score = 0;
+        let timeLeft = 30;
+        let targets = [];
+
+        function spawnTarget() {
+            let size = Math.max(8, 30 - score*2);
+            let life = Math.max(400, 1000 - score*50);
+            let target = {
+                x: Math.random() * (canvas.width - size*2) + size,
+                y: Math.random() * (canvas.height - size*2) + size,
+                size: size,
+                life: life,
+                opacity: 1
+            };
+            targets.push(target);
+
+            // fade out effect
+            let fadeInterval = setInterval(() => {
+                target.opacity -= 0.05;
+                if(target.opacity <= 0){
+                    targets = targets.filter(t => t !== target);
+                    clearInterval(fadeInterval);
+                }
+            }, target.life/20);
+        }
+
+        function drawTargets() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            for (let t of targets) {
+                ctx.beginPath();
+                ctx.fillStyle = `rgba(255,0,0,${t.opacity})`;
+                ctx.shadowColor = "red";
+                ctx.shadowBlur = 20;
+                ctx.arc(t.x, t.y, t.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+        }
+
+        function moveTargets() {
+            for (let t of targets) {
+                t.x += (Math.random() - 0.5) * 20;
+                t.y += (Math.random() - 0.5) * 20;
+                t.x = Math.max(t.size, Math.min(canvas.width - t.size, t.x));
+                t.y = Math.max(t.size, Math.min(canvas.height - t.size, t.y));
+            }
+        }
+
+        function resetGame() {
+            score = 0;
+            scoreEl.textContent = "Score: 0";
+            timeLeft = 30;
+            passwordEl.textContent = "";
+            targets = [];
+        }
+
+        canvas.addEventListener("click", function(event) {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = event.clientX - rect.left;
+            const mouseY = event.clientY - rect.top;
+
+            for (let i = targets.length-1; i >=0; i--) {
+                const t = targets[i];
+                const distance = Math.sqrt((mouseX - t.x) ** 2 + (mouseY - t.y) ** 2);
+                if (distance <= t.size) {
+                    score++;
+                    scoreEl.textContent = "Score: " + score;
+                    targets.splice(i,1);
+
+                    scoreAudio.currentTime = 0;
+                    scoreAudio.play().catch(e => console.log(e));
+
+                    fetch("/check_score", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ score: score })
+                    })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.reveal) {
+                            passwordEl.textContent = "✅ Password: " + data.password;
+                        }
+                    });
+                    break;
+                }
+            }
+        });
+
+        setInterval(spawnTarget, 700);
+        setInterval(() => { moveTargets(); drawTargets(); }, 100);
+
+        setInterval(() => {
+            timeLeft--;
+            timerEl.textContent = "Time: " + timeLeft;
+            if (timeLeft <= 0) {
+                alert("Time's up! Restarting game...");
+                resetGame();
+            }
+        }, 1000);
+
+        window.addEventListener("resize", () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+    </script>
+</body>
+</html>
